@@ -109,12 +109,12 @@ export function hasNativeLaunchOptions(opts: Partial<LaunchOptions>) {
 }
 
 /** Reserve the instance and return a handle that owns the app and its resources. */
-export async function launch(opts: LaunchOptions, env?: Record<string, string>, runnerReady?: () => boolean) {
+export async function launch(opts: LaunchOptions, bridge?: LaunchBridge) {
   const instance = opts.apksimInstance;
   let target = appOptions(opts);
   if (opts.apksimWebViewRunner) {
     const usesInstalledPackage = opts.appPackage && !opts.app && opts.noReset !== false;
-    if (!runnerReady || !usesInstalledPackage || hasNativeLaunchOptions(opts)) {
+    if (!bridge || !usesInstalledPackage || hasNativeLaunchOptions(opts)) {
       throw new ApkSimArgumentError('WebView runner requires an installed appPackage and no other launch options');
     }
   }
@@ -147,14 +147,12 @@ export async function launch(opts: LaunchOptions, env?: Record<string, string>, 
     }
     if (opts.apksimWindow && process.platform === 'linux') {
       display = await startDisplay();
-      env = {...env, ...display.env};
     }
     return await manageApp(opts, target, {
       instance: cleanDir ? basename(cleanDir) : instance,
       display,
       release,
-      env,
-      runnerReady,
+      bridge,
     });
   } catch (err) {
     await release();
@@ -211,21 +209,27 @@ async function installedApk({apksimInstance, appPackage}: LaunchOptions) {
   return join(dirname(socketPath(apksimInstance)), file);
 }
 
+interface LaunchBridge {
+  env: Record<string, string>;
+  readonly connected: boolean;
+}
+
 interface LaunchResources {
   instance: string;
   display?: Awaited<ReturnType<typeof startDisplay>>;
   release: () => Promise<void>;
-  env?: Record<string, string>;
-  runnerReady?: () => boolean;
+  bridge?: LaunchBridge;
 }
 
 async function manageApp(opts: LaunchOptions, target: StartAppOptions, resources: LaunchResources) {
-  const {instance, display, release, env, runnerReady} = resources;
+  const {instance, display, release, bridge} = resources;
+  const env = display ? {...bridge?.env, ...display.env} : bridge?.env;
+  const runner = opts.apksimWebViewRunner ? bridge : undefined;
   const path = socketPath(instance);
   const sim = await createSim(instance);
   const isInstalled = async (appId: string) => (await sim.listPackages()).includes(appId);
   const startApp = (options: StartAppOptions) =>
-    startAndWait(sim, path, {...options, env, window: opts.apksimWindow}, runnerReady);
+    startAndWait(sim, path, {...options, env, window: opts.apksimWindow}, runner);
   let active: Awaited<ReturnType<typeof startApp>> | undefined;
   if (opts.autoLaunch === false) {
     await ensureStopped(path);
@@ -334,16 +338,16 @@ function managedEnvironment(overrides: StartAppOptions['env']) {
   return {...env, ...overrides};
 }
 
-async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions, runnerReady?: () => boolean) {
+async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions, runner?: LaunchBridge) {
   await ensureStopped(path);
   let diagnostic = '';
   const onStderrLine = (line: string) => {
     diagnostic = (diagnostic + line + '\n').slice(-1000);
   };
-  const command = runnerReady ? 'instrument' : 'run';
+  const command = runner ? 'instrument' : 'run';
   const env = managedEnvironment(options.env);
   let run: ApkSimRun;
-  if (runnerReady) {
+  if (runner) {
     if (!options.appPackage) {
       throw new ApkSimArgumentError('WebView runner requires an installed appPackage');
     }
@@ -360,7 +364,7 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   async function stopApp() {
     if (run.process.isRunning) {
       // Instrumentation finishes when deleteSession closes the WebView bridge.
-      if (!runnerReady) {
+      if (!runner) {
         await request(path, 'quit', LAUNCH_COMMAND_TIMEOUT_MS).catch(() => {});
       }
       await Promise.race([run.exited, wait(LAUNCH_COMMAND_TIMEOUT_MS, null, {ref: false})]);
@@ -369,7 +373,7 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
   }
 
   try {
-    const ready = runnerReady ?? windowProbe(() => readLaunchDump(path), hasViewRoot);
+    const ready = runner ? () => runner.connected : windowProbe(() => readLaunchDump(path), hasViewRoot);
     const state = await poll(
       async () => {
         if (!run.process.isRunning) {
@@ -378,7 +382,7 @@ async function startAndWait(sim: ApkSim, path: string, options: StartAppOptions,
         return (await ready()) ? 'ready' : undefined;
       },
       LAUNCH_TIMEOUT_MS,
-      runnerReady ? 50 : 40,
+      runner ? 50 : 40,
     );
     if (state === 'ready') {
       return {stopApp, pid: run.process.pid};

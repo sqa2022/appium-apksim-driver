@@ -437,8 +437,7 @@ class SessionDriver extends DeviceDriver {
     if (apksimWebView || apksimWebViewRunner) {
       this.bridge = await openBridge((message) => this.log.warn(message));
     }
-    const runnerReady = apksimWebViewRunner ? () => !!this.bridge?.connected : undefined;
-    this.process = await launch(this.opts as LaunchOptions, this.bridge?.env, runnerReady);
+    this.process = await launch(this.opts as LaunchOptions, this.bridge);
     this.path = this.process.path;
 
     if (apksimWebViewRunner) {

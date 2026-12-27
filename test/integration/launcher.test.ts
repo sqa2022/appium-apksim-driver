@@ -94,10 +94,7 @@ console.error('launcher exited');
       process.env.ANDROID_CLI = cli;
       const opts = {apksimInstance: 'demo', appPackage: 'demo', apksimWebViewRunner: runner};
       if (runner) {
-        await assert.rejects(
-          launch(opts, {APKSIM_WEB_TOKEN: 'test-token'}, () => false),
-          /private token/,
-        );
+        await assert.rejects(launch(opts, {env: {APKSIM_WEB_TOKEN: 'test-token'}, connected: false}), /private token/);
       } else {
         await assert.rejects(launch(opts), /launcher exited/);
         await assert.rejects(launch({...opts, appPackage: 'silent'}), {
@@ -109,6 +106,22 @@ console.error('launcher exited');
     },
   );
 }
+
+test('waits for a live bridge connection after starting the WebView runner', {timeout: 2000}, async (t) => {
+  const bridge = {env: {APKSIM_WEB_TOKEN: 'test-token'}, connected: false};
+  t.mock.method(ApkSim, 'create', async () => ({
+    startInstrumentation: async () => {
+      bridge.connected = true;
+      return {process: {isRunning: true, pid: 123}, exited: Promise.resolve(), stop: async () => {}};
+    },
+  }));
+  const app = await launch({apksimInstance: 'delayed-runner', appPackage: 'demo', apksimWebViewRunner: true}, bridge);
+  try {
+    assert.equal(app.pid, 123);
+  } finally {
+    await app.stop();
+  }
+});
 
 for (const running of [true, false]) {
   test('preserves the launch ' + (running ? 'timeout' : 'exit code') + ' when cleanup fails', async (t) => {
@@ -124,9 +137,15 @@ for (const running of [true, false]) {
       }),
     }));
     await assert.rejects(
-      launch({apksimInstance: 'failed-runner', appPackage: 'demo', apksimWebViewRunner: true}, {}, () => {
-        throw timeout;
-      }),
+      launch(
+        {apksimInstance: 'failed-runner', appPackage: 'demo', apksimWebViewRunner: true},
+        {
+          env: {},
+          get connected(): boolean {
+            throw timeout;
+          },
+        },
+      ),
       running
         ? {name: 'TimeoutError', cause: cleanup}
         : {
@@ -148,15 +167,14 @@ for (const runner of [false, true]) {
       assert.equal(env.PATH ?? env.Path, process.env.PATH);
       throw new Error('environment checked');
     };
-    t.mock.method(ApkSim, 'create', async () => ({startApp: check, startInstrumentation: check}));
+    t.mock.method(ApkSim, 'create', async () => (runner ? {startInstrumentation: check} : {startApp: check}));
     process.env.APKSIM_TEST_PRIVATE = 'server-only';
     process.env.ANDROID_TEST_PRIVATE = 'server-only';
     try {
       await assert.rejects(
         launch(
           {apksimInstance: 'env-check', appPackage: 'demo', apksimWebViewRunner: runner},
-          {APKSIM_WEB_TOKEN: 'explicit'},
-          runner ? () => true : undefined,
+          {env: {APKSIM_WEB_TOKEN: 'explicit'}, connected: true},
         ),
         /environment checked/,
       );
