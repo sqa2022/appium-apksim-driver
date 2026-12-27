@@ -233,6 +233,9 @@ export const webCommands = {
     const tags = Object.hasOwn(booleanAttributes, key) ? booleanAttributes[key] : '';
     return tags === '*' || tags.split(' ').includes(e.localName) ? 'true' : value;
   },
+  getProperty: (e: Element, name: string): unknown => Reflect.get(e, name) ?? null,
+  getCssProperty: (e: Element, name: string) =>
+    document.contentType.endsWith('xml') ? '' : getComputedStyle(e).getPropertyValue(name),
   elementDisplayed: (e: HTMLElement) => e.checkVisibility({visibilityProperty: true, opacityProperty: true}),
   elementEnabled: (e: HTMLElement) => !e.matches(':disabled'),
   elementSelected: (e: HTMLElement & {selected?: boolean; checked?: boolean}) => Boolean(e.selected || e.checked),

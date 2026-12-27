@@ -65,6 +65,7 @@ try {
     const select = document.body.appendChild(document.createElement('select'));
     select.required = true;
     select.id = 'country';
+    select.style.marginLeft = '7px';
     select.add(new Option('Choose', ''));
     select.add(new Option('Japan', 'JP'));
     select.addEventListener('change', () => window.country = select.value);
@@ -73,8 +74,12 @@ try {
   const country = '/element/' + (await find('id', 'country'))[key];
   assert.equal(await cmd(country + '/attribute/required'), 'true');
   assert.equal(await cmd(country + '/attribute/multiple'), null);
+  assert.equal(await cmd(country + '/property/multiple'), false);
+  assert.equal(await cmd(country + '/css/margin-left'), '7px');
   await cmd('/element/' + option[key] + '/click', {});
   assert.equal(await execute('return window.country'), 'JP');
+  assert.equal(await cmd(country + '/property/value'), 'JP');
+  assert.equal(await cmd(country + '/attribute/value'), null);
   await execute('document.querySelector("#country").remove()');
   for (const script of [
     'return document.querySelectorAll("#field")',
@@ -126,6 +131,7 @@ try {
   const editor = '/element/' + field[key];
   await cmd(editor + '/value', {text: 'Appium 日本語'});
   assert.equal(await execute('return window.committed'), 'Appium 日本語');
+  assert.equal(await cmd(editor + '/property/value'), 'Appium 日本語');
   const button = await find('xpath', '//button');
   assert.deepEqual(await find('id', 'go'), button);
   const submit = '/element/' + button[key];
@@ -136,6 +142,7 @@ try {
   assert.equal(await cmd(submit + '/text'), 'Appium 日本語');
   await cmd(editor + '/clear', {});
   assert.equal(await execute('return window.committed'), '');
+  assert.equal(await cmd(editor + '/property/value'), '');
   assert.equal(await cmd('/execute/sync', {script: 'return arguments[0].value', args: [field]}), '');
   assert.deepEqual(
     await cmd('/execute/sync', {

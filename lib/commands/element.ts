@@ -33,6 +33,14 @@ export function withElementCommands<T extends DriverBase<Host>>(Base: T) {
       return attribute(await this.current(id), name);
     }
 
+    async getProperty(name: string, id: string) {
+      return this.webElement('getProperty', id, name);
+    }
+
+    async getCssProperty(name: string, id: string) {
+      return this.webElement('getCssProperty', id, name);
+    }
+
     async elementDisplayed(id: string) {
       if (this.context !== NATIVE_CONTEXT) {
         return this.webElement('elementDisplayed', id);
